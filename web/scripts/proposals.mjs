@@ -27,6 +27,7 @@ export function parseIssue(body,type) {
 }
 function fail(condition,message){if(!condition)throw Error(message);}
 function same(a,b){return isDeepStrictEqual(a,b);}
+class SourceReadError extends Error {}
 export async function validateProposal(p,type,publicRoot) {
  const schemaPrefix=type==='htr'?'manuscripty-htr-proposal-v':'manuscripty-segmentation-proposal-v';
  fail(p.schema===schemaPrefix+'1'||p.schema===schemaPrefix+'2','Neznámé nebo nesprávné schema.');
@@ -35,7 +36,13 @@ export async function validateProposal(p,type,publicRoot) {
  fail(typeof p.folio==='string'&&/^[a-zA-Z0-9_-]{1,20}$/.test(p.folio),'Neplatné folio.');
  const candidates=[path.join(publicRoot,'data',document,p.folio,'page.json'),path.join(publicRoot,'rukopisy',document,'data',p.folio,'page.json')];
  if(document===LEGACY_DOCUMENT)candidates.push(path.join(publicRoot,'data',p.folio,'page.json'));
- let page=null;for(const file of candidates){try{page=JSON.parse(await fs.readFile(file,'utf8'));break;}catch(e){if(e.code!=='ENOENT')throw e;}}
+ let page=null;
+ for(const file of candidates){
+  try{page=JSON.parse(await fs.readFile(file,'utf8'));break;}
+  catch(e){
+   if(e.code!=='ENOENT')throw new SourceReadError('Nelze načíst zdrojová data folia.',{cause:e});
+  }
+ }
  fail(page&&page.folio===p.folio&&page.document_id===document,'Dokument nebo folio v publikovaných datech neexistuje.');
  fail(typeof p.source_sha256==='string'&&/^[a-f0-9]{64}$/.test(p.source_sha256)&&p.source_sha256===page.source_sha256,'source_sha256 neodpovídá původnímu skenu.');
  const coordinates=proposalCoordinates(page);
@@ -80,7 +87,11 @@ export async function collectProposals(issues,publicRoot) {
   try{const identity=await validateProposal(parseIssue(issue.body,type),type,publicRoot);
    const doc=documents[identity.document_id]||=Object.create(null),folio=doc[identity.folio]||=Object.create(null);
    for(const id of identity.line_ids){const nums=folio[id]||=[];if(!nums.includes(issue.number))nums.push(issue.number);}
-  }catch{ /* Invalid drafts are excluded; validation workflow provides feedback. */ }
+  }catch(error){
+   // A damaged source file must not make a valid proposal disappear from the index.
+   if(error instanceof SourceReadError)throw error;
+   // Invalid drafts are excluded. The validation workflow provides feedback.
+  }
  }
  for(const doc of Object.values(documents))for(const folio of Object.values(doc))for(const nums of Object.values(folio))nums.sort((a,b)=>a-b);
  const ordered=Object.fromEntries(Object.keys(documents).sort().map(id=>[id,Object.fromEntries(Object.keys(documents[id]).sort().map(folio=>[folio,Object.fromEntries(Object.keys(documents[id][folio]).sort().map(line=>[line,documents[id][folio][line]]))]))]));

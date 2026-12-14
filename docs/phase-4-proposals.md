@@ -7,11 +7,30 @@ níže patří ke své původní fázi; nejsou novým browserovým testem tří 
 
 Formuláře HTR a segmentace mají ID polí shodná s exporty prohlížeče. URL předvyplňuje `template` a tato ID; parametr `labels` se nepoužívá. Nad limitem 7 500 znaků zůstává export JSON. Jeho celý obsah patří do pole `proposal_json`; pouhá příloha ani externí URL se automaticky nestahuje.
 
-Oba workflow čtou pouze důvěryhodný kód výchozí větve. Text hlášení se zpracovává jako data, nikdy se nevkládá do shellu, `eval` ani programu. Kontrola ověřuje schema, dokument, folio, SHA původního skenu, ID, původní HTR a geometrii; neposuzuje paleografickou správnost. Neplatný návrh dostane jeden průběžně aktualizovaný komentář a `needs-info`. Index obsahuje pouze otevřené validní návrhy; uzavřená hlášení a PR se vyloučí.
+Validace i indexace čtou pouze důvěryhodný kód výchozí větve. Text hlášení se zpracovává jako data, nikdy se nevkládá do shellu, `eval` ani programu. Kontrola ověřuje schema, dokument, folio, SHA původního skenu, ID, původní HTR a geometrii; neposuzuje paleografickou správnost. Neplatný návrh dostane jeden průběžně aktualizovaný komentář a `needs-info`. Index obsahuje pouze otevřené validní návrhy; uzavřená hlášení a PR se vyloučí.
 
 `proposals.json` zachovává původní tvar `{folio: {line_id: [issue_number]}}` pro M II 220 a přidává `documents[document_id][folio][line_id]`. Chybějící oblast má klíč `*` a objeví se jako návrh související s celou stranou. Další rukopisy používají `data/<document_id>/<folio>/page.json` (podporuje se také `rukopisy/<document_id>/data/<folio>/page.json`); legacy M II 220 má původní `data/<folio>/page.json`.
 
 Přehledové workflow vytvoří nebo aktualizuje jedinou větev `automation/open-proposals` a PR měnící `web/public/proposals.json` a jeho SHA/velikost ve zdrojovém manifestu. Nasazení zůstává ruční. Automatický deploy lze navrhnout samostatně po schválení provozního postupu.
+
+## Provoz indexu
+
+- `index-proposals.yml` reaguje na hlášení, změny příslušných podkladů a kódu
+  v `main` a ruční **Run workflow**. Smazání a převod hlášení spustí přepočet
+  i bez štítků. Všechny cesty používají stejnou frontu a znovu načtou otevřená hlášení.
+- `reconcile-proposals.yml` volá tutéž indexaci denně v 05:17 UTC.
+  Po 60 dnech neaktivity může GitHub tento plán zakázat. V Actions u
+  **Daily correction index check** zvolte **Enable workflow**, pokud je zakázaný.
+  Pro okamžité dorovnání spusťte **Update open correction proposals** ručně na `main`.
+  Před publikací zkontrolujte poslední běh a případný otevřený PR.
+- Při změně revize během načítání spusťte indexaci znovu. Při neshodě
+  SHA-256 nebo velikosti indexu nejprve prověřte původ změny. Chyba čtení
+  nebo poškozený JSON nalezené stránky zastaví přepočet. Neznámé folio
+  zůstává neplatným vstupem. Větev `automation/open-proposals` je vyhrazena
+  automatu, který její obsah při přepočtu nahrazuje.
+- Při zavedení spusťte z adresáře `web` test `node test-proposal-workflows.mjs`.
+  Po sloučení ověřte v Actions také první plánovaný běh. Případný PR má měnit
+  jen index a jeho záznam v manifestu. Nasazení vyžaduje samostatný krok.
 
 ## Ověření a otevřené kroky
 

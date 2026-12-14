@@ -1,28 +1,47 @@
 name: Update open correction proposals
 on:
   issues:
-    types: [opened, edited, labeled, unlabeled, reopened, closed, deleted]
-  schedule:
-    - cron: '17 5 * * *'
+    types: [opened, edited, labeled, unlabeled, reopened, closed, deleted, transferred]
+  push:
+    branches: [main]
+    paths:
+      - 'web/public/data/**/page.json'
+      - 'web/public/rukopisy/**/data/**/page.json'
+      - 'web/public/*-core.mjs'
+      - 'web/public/proposals.json'
+      - 'web/scripts/proposals.mjs'
+      - 'web/scripts/update-proposals.mjs'
+      - '.github/workflows/index-proposals.yml'
   workflow_dispatch:
+  workflow_call:
 permissions:
   contents: write
   issues: read
   pull-requests: write
-concurrency:
-  group: open-proposal-index
-  cancel-in-progress: false
 jobs:
   index:
-    if: github.event_name != 'issues' || contains(github.event.issue.labels.*.name, 'htr-oprava') || contains(github.event.issue.labels.*.name, 'segmentace-oprava') || github.event.label.name == 'htr-oprava' || github.event.label.name == 'segmentace-oprava'
+    if: >-
+      github.event_name != 'issues' ||
+      github.event.action == 'transferred' ||
+      github.event.action == 'deleted' ||
+      contains(github.event.issue.labels.*.name, 'htr-oprava') ||
+      contains(github.event.issue.labels.*.name, 'segmentace-oprava') ||
+      github.event.label.name == 'htr-oprava' ||
+      github.event.label.name == 'segmentace-oprava'
+    concurrency:
+      group: open-proposal-index
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        id: source
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
       - uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.0.1
+        env:
+          SOURCE_SHA: ${{ steps.source.outputs.commit }}
         with:
           script: |
             const {default: updateProposals} = await import(process.cwd() + '/web/scripts/update-proposals.mjs');
-            await updateProposals({github,context,core});
+            await updateProposals({github,context,core,sourceSha:process.env.SOURCE_SHA});
