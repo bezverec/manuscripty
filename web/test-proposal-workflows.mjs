@@ -40,6 +40,8 @@ try{
  const next={...p,document_id:'vkol-m-ii-153',manuscript:'M II 153'};
  const multi=await collectProposals([{number:19,state:'open',labels:['htr-oprava'],body:body(next)}],temporary);
  assert.deepEqual(multi.documents['vkol-m-ii-153']['20v'][line.id],[19]);assert.equal(multi['20v'],undefined);
+ await fs.writeFile(path.join(directory,'page.json'),'{');
+ await assert.rejects(collectProposals([{...issues[0],body:body(next)}],temporary),/Nelze načíst zdrojová data/);
 }finally{await fs.rm(temporary,{recursive:true,force:true});}
 for(const [name,fields] of [['htr',HTR_FIELDS],['segmentace',SEGMENTATION_FIELDS]]){
  const yaml=await fs.readFile('../.github/ISSUE_TEMPLATE/'+name+'-oprava.yml','utf8');
@@ -72,14 +74,33 @@ const mock={rest:{repos:{get:async()=>({data:{default_branch:'main'}})},issues:{
  updateRef:async args=>{calls.refs.push(args);}
 }},paginate:async()=>openIssues};
 const workflowContext={repo:{owner:'owner',repo:'repo'}},quietCore={info(){}};
-await updateProposals({github:mock,context:workflowContext,core:quietCore,publicRoot});
+await updateProposals({github:mock,context:workflowContext,core:quietCore,sourceSha:'base',publicRoot});
 assert.deepEqual(calls.trees[0].tree.map(item=>item.path),['web/public/proposals.json','docs/web-source-manifest.json']);
 assert.equal(calls.commits.length,1);assert.equal(calls.pulls.length,1);
 const manifest=JSON.parse(calls.blobs[1].content),indexEntry=manifest.files.find(e=>e.path==='web/public/proposals.json');
 const crypto=await import('node:crypto');assert.equal(indexEntry.sha256,crypto.createHash('sha256').update(calls.blobs[0].content).digest('hex'));
 assert.equal(indexEntry.bytes,Buffer.byteLength(calls.blobs[0].content));
-await updateProposals({github:mock,context:workflowContext,core:quietCore,publicRoot});
+await updateProposals({github:mock,context:workflowContext,core:quietCore,sourceSha:'base',publicRoot});
 assert.equal(calls.commits.length,1);assert.equal(calls.pulls.length,1);
-openIssues=[];await updateProposals({github:mock,context:workflowContext,core:quietCore,publicRoot});
+// A stale checkout must neither publish a new tree nor close an existing PR.
+const blobsBeforeFailure=calls.blobs.length;
+const stale={github:mock,context:workflowContext,core:quietCore,publicRoot,sourceSha:'older'};
+await assert.rejects(updateProposals(stale),/Default branch changed/);
+assert.equal(calls.blobs.length,blobsBeforeFailure);
+openIssues=[];
+await assert.rejects(updateProposals(stale),/Default branch changed/);
+assert.equal(calls.closed.length,0);
+const badRoot=await fs.mkdtemp(path.join(os.tmpdir(),'manuscripty-index-'));
+try{
+ const root=path.join(badRoot,'web','public');
+ await fs.mkdir(root,{recursive:true});
+ await fs.mkdir(path.join(badRoot,'docs'));
+ await fs.copyFile(path.join(publicRoot,'proposals.json'),path.join(root,'proposals.json'));
+ await fs.writeFile(path.join(badRoot,'docs','web-source-manifest.json'),JSON.stringify(manifest));
+ await assert.rejects(updateProposals({...stale,sourceSha:'base',publicRoot:root}),/does not match the source manifest/);
+ assert.equal(calls.closed.length,0);
+ assert.equal(calls.blobs.length,blobsBeforeFailure);
+}finally{await fs.rm(badRoot,{recursive:true,force:true});}
+await updateProposals({github:mock,context:workflowContext,core:quietCore,sourceSha:'base',publicRoot});
 assert.equal(calls.closed.length,1);assert.equal(calls.closed[0].state,'closed');
 console.log('Proposal PR generation passed: only index + manifest, exact hash, stable branch/PR, stale draft cleanup.');
